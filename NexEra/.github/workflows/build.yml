@@ -1,0 +1,74 @@
+name: Build Nexera
+
+# Builds both deliverables on GitHub's own machines, so no local Flutter /
+# Android SDK / Xcode setup is needed:
+#   * nexera-android-apk  -> app-release.apk   (Android phones)
+#   * nexera-ios-unsigned -> nexera-ios-unsigned.ipa (iPhones, needs signing, see README)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      # flutter_local_notifications needs compileSdk 37; let Gradle download it.
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - name: Logic tests
+        run: dart run test/logic_test.dart
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexera-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  ios:
+    name: iOS IPA (unsigned)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry nexera-ios-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexera-ios-unsigned
+          path: nexera-ios-unsigned.ipa
